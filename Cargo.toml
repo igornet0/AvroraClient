@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/avrora-proto",
+    "crates/avrora-client",
+    "crates/data-client-core",
+    "crates/data-client-tauri",
+]
+
+[workspace.package]
+name = "avrora-client"
+version = "0.0.1"
+edition = "2024"
+description = "Avrora Client for DBMS AvroraCore"
+license = "MIT"
+authors = ["Igor <igornet0@users.noreply.github.com>"]
+repository = "https://github.com/igornet0/AvroraClient"
+keywords = ["web-client", "dbms"]
+categories = ["client"]
