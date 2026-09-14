@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   type AuthSetupInfo,
+  type AvroraBackupItem,
   type SecurityStatus,
   authLogin,
   authSetupBegin,
   authSetupConfirm,
+  avroraBackupCreate,
+  avroraBackupList,
+  avroraBackupRecover,
+  avroraBackupRestore,
+  avroraBackupVerify,
   dbCreate,
   disconnect,
   formatFingerprint,
@@ -29,6 +35,10 @@ export default function Security({ id, onBack }: { id: string; onBack: () => voi
   const [usbPath, setUsbPath] = useState('')
   const [password, setPassword] = useState('')
   const [withDemo, setWithDemo] = useState(true)
+  const [backupId, setBackupId] = useState('daily-01')
+  const [targetId, setTargetId] = useState('restore-01')
+  const [backups, setBackups] = useState<AvroraBackupItem[]>([])
+  const [backupMsg, setBackupMsg] = useState<string | null>(null)
 
   async function reload() {
     const [st, mounts] = await Promise.all([securityStatus(id), listUsbMounts()])
@@ -40,6 +50,14 @@ export default function Security({ id, onBack }: { id: string; onBack: () => voi
   useEffect(() => {
     reload().catch((e: unknown) => setError(String(e)))
   }, [id])
+
+  useEffect(() => {
+    if (status?.master_unlocked && status.session_active) {
+      avroraBackupList(id)
+        .then(setBackups)
+        .catch(() => setBackups([]))
+    }
+  }, [id, status?.master_unlocked, status?.session_active])
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true)
@@ -273,6 +291,80 @@ export default function Security({ id, onBack }: { id: string; onBack: () => voi
               Change KeyPass
             </button>
           </div>
+        </div>
+      )}
+
+      {status.session_active && status.master_unlocked && (
+        <div className="panel">
+          <p className="kicker">Backup (avrora serve)</p>
+          <p className="meta">
+            Artifacts: {'{data_root}'}/backups/backup-{'{id}'}/. After recover: re-auth → unlock.
+          </p>
+          <label htmlFor="bid">Backup ID</label>
+          <input id="bid" value={backupId} onChange={(e) => setBackupId(e.target.value)} />
+          <label htmlFor="tid">Restore target</label>
+          <input id="tid" value={targetId} onChange={(e) => setTargetId(e.target.value)} />
+          <div className="actions">
+            <button
+              className="btn primary"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const r = await avroraBackupCreate(id, backupId)
+                  setBackupMsg(`created seq=${r[1]}`)
+                  setBackups(await avroraBackupList(id))
+                })
+              }
+            >
+              Create
+            </button>
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const [, valid] = await avroraBackupVerify(id, backupId)
+                  setBackupMsg(valid ? 'verify ok' : 'verify failed')
+                })
+              }
+            >
+              Verify
+            </button>
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const seq = await avroraBackupRestore(id, backupId, targetId)
+                  setBackupMsg(`restored seq=${seq}`)
+                })
+              }
+            >
+              Restore
+            </button>
+            <button
+              className="btn warn"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await lock(id)
+                  const seq = await avroraBackupRecover(id, targetId)
+                  setBackupMsg(`recovered seq=${seq}; login + unlock again`)
+                  await reload()
+                })
+              }
+            >
+              Recover
+            </button>
+          </div>
+          {backupMsg && <p className="meta">{backupMsg}</p>}
+          <ul>
+            {backups.map((b) => (
+              <li key={b.backup_id}>
+                {b.backup_id} seq={b.checkpoint_sequence} valid={String(b.valid)}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

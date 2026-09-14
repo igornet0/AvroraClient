@@ -5,6 +5,7 @@ pub struct SessionFile {
     pub token: String,
     pub expires_secs: u64,
     pub device_id: String,
+    pub unlock_binding_key_hex: String,
 }
 
 use std::path::Path;

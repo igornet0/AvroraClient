@@ -1,9 +1,12 @@
 //! Avrora Control Plane client library.
 
+pub mod backup;
 pub mod data;
 pub mod identity;
 pub mod keypass;
 pub mod transport;
+pub mod unlock_blob;
+pub mod vault;
 
 pub use data::DataClient;
 pub use identity::DeviceIdentity;

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use avrora_client::identity::DeviceIdentity;
-use avrora_client::keypass::{unwrap_master, wrap_and_save};
+use avrora_client::keypass::wrap_and_save;
 use avrora_client::transport::{ConnectOpts, ControlClient};
 use avrora_proto::{ControlMsg, DataRequest, DataResponse, DeviceAuthenticator, InviteV1};
 use dmc_vault::key::KeyMaterial;
@@ -308,6 +308,7 @@ impl ConnectionStore {
                 token,
                 expires_secs,
                 device_id,
+                unlock_binding_key_hex,
             } => {
                 save_session(
                     home,
@@ -316,6 +317,7 @@ impl ConnectionStore {
                         token,
                         expires_secs,
                         device_id,
+                        unlock_binding_key_hex,
                     },
                 )?;
                 let r = self.record(id)?;
@@ -383,6 +385,7 @@ impl ConnectionStore {
         Ok(self.summary_of(r, DbLifecycle::Unlocked, true))
     }
 
+    /// KeyPass → UnlockBlob → VaultUnlock (Phase 7 / ADR-022).
     pub async fn unlock(
         &mut self,
         home: &Path,
@@ -390,27 +393,31 @@ impl ConnectionStore {
         usb_mount: &str,
         master_password: &str,
     ) -> Result<ConnectionSummary> {
-        let session = load_session(home, id)?.token;
-        let master = unwrap_master(Path::new(usb_mount), master_password, None)
-            .map_err(CoreError::Connection)?;
-        let mut hex = master.to_hex();
+        let session = load_session(home, id)?;
         let mut c = self.mtls(id).await?;
-        let reply = c
-            .roundtrip(ControlMsg::Unlock {
-                session,
-                master_key_hex: hex.clone(),
+        let db_id = match c
+            .roundtrip(ControlMsg::DbStatus {
+                session: session.token.clone(),
             })
             .await
-            .map_err(|e| CoreError::Connection(e.to_string()))?;
-        hex.zeroize();
-        match reply {
-            ControlMsg::UnlockOk { .. } => {
-                let r = self.record(id)?;
-                Ok(self.summary_of(r, DbLifecycle::Unlocked, true))
-            }
-            ControlMsg::Error { message } => Err(CoreError::Connection(message)),
-            other => Err(CoreError::Connection(format!("{other:?}"))),
-        }
+            .map_err(|e| CoreError::Connection(e.to_string()))?
+        {
+            ControlMsg::DbStatusOk { db_id, .. } => db_id,
+            ControlMsg::Error { message } => return Err(CoreError::Connection(message)),
+            other => return Err(CoreError::Connection(format!("{other:?}"))),
+        };
+        avrora_client::vault::vault_unlock(
+            &mut c,
+            &session.token,
+            &session.unlock_binding_key_hex,
+            Path::new(usb_mount),
+            master_password,
+            db_id.as_deref(),
+        )
+        .await
+        .map_err(CoreError::Connection)?;
+        let r = self.record(id)?;
+        Ok(self.summary_of(r, DbLifecycle::Unlocked, true))
     }
 
     pub async fn lock(&mut self, home: &Path, id: &str) -> Result<ConnectionSummary> {
@@ -425,6 +432,130 @@ impl ConnectionStore {
                 let r = self.record(id)?;
                 Ok(self.summary_of(r, DbLifecycle::Locked, true))
             }
+            ControlMsg::Error { message } => Err(CoreError::Connection(message)),
+            other => Err(CoreError::Connection(format!("{other:?}"))),
+        }
+    }
+
+    pub async fn backup_create(
+        &mut self,
+        home: &Path,
+        id: &str,
+        backup_id: &str,
+        include_rowstore: bool,
+    ) -> Result<(String, u64)> {
+        let session = load_session(home, id)?.token;
+        let mut c = self.mtls(id).await?;
+        let reply = c
+            .roundtrip(ControlMsg::BackupCreate {
+                session,
+                backup_id: backup_id.to_string(),
+                include_rowstore,
+            })
+            .await
+            .map_err(|e| CoreError::Connection(e.to_string()))?;
+        match reply {
+            ControlMsg::BackupCreateOk {
+                backup_id,
+                checkpoint_sequence,
+            } => Ok((backup_id, checkpoint_sequence)),
+            ControlMsg::Error { message } => Err(CoreError::Connection(message)),
+            other => Err(CoreError::Connection(format!("{other:?}"))),
+        }
+    }
+
+    pub async fn backup_list(
+        &mut self,
+        home: &Path,
+        id: &str,
+    ) -> Result<Vec<avrora_proto::BackupListItem>> {
+        let session = load_session(home, id)?.token;
+        let mut c = self.mtls(id).await?;
+        match c
+            .roundtrip(ControlMsg::BackupList { session })
+            .await
+            .map_err(|e| CoreError::Connection(e.to_string()))?
+        {
+            ControlMsg::BackupListOk { items } => Ok(items),
+            ControlMsg::Error { message } => Err(CoreError::Connection(message)),
+            other => Err(CoreError::Connection(format!("{other:?}"))),
+        }
+    }
+
+    pub async fn backup_verify(
+        &mut self,
+        home: &Path,
+        id: &str,
+        backup_id: &str,
+    ) -> Result<(u64, bool, Vec<String>)> {
+        let session = load_session(home, id)?.token;
+        let mut c = self.mtls(id).await?;
+        match c
+            .roundtrip(ControlMsg::BackupVerify {
+                session,
+                backup_id: backup_id.to_string(),
+            })
+            .await
+            .map_err(|e| CoreError::Connection(e.to_string()))?
+        {
+            ControlMsg::BackupVerifyOk {
+                checkpoint_sequence,
+                valid,
+                errors,
+                ..
+            } => Ok((checkpoint_sequence, valid, errors)),
+            ControlMsg::Error { message } => Err(CoreError::Connection(message)),
+            other => Err(CoreError::Connection(format!("{other:?}"))),
+        }
+    }
+
+    pub async fn backup_restore(
+        &mut self,
+        home: &Path,
+        id: &str,
+        backup_id: &str,
+        target_id: &str,
+    ) -> Result<u64> {
+        let session = load_session(home, id)?.token;
+        let mut c = self.mtls(id).await?;
+        match c
+            .roundtrip(ControlMsg::BackupRestore {
+                session,
+                backup_id: backup_id.to_string(),
+                target_id: target_id.to_string(),
+            })
+            .await
+            .map_err(|e| CoreError::Connection(e.to_string()))?
+        {
+            ControlMsg::BackupRestoreOk {
+                checkpoint_sequence,
+                ..
+            } => Ok(checkpoint_sequence),
+            ControlMsg::Error { message } => Err(CoreError::Connection(message)),
+            other => Err(CoreError::Connection(format!("{other:?}"))),
+        }
+    }
+
+    pub async fn backup_recover(
+        &mut self,
+        home: &Path,
+        id: &str,
+        target_id: &str,
+    ) -> Result<u64> {
+        let session = load_session(home, id)?.token;
+        let mut c = self.mtls(id).await?;
+        match c
+            .roundtrip(ControlMsg::BackupRecover {
+                session,
+                target_id: target_id.to_string(),
+            })
+            .await
+            .map_err(|e| CoreError::Connection(e.to_string()))?
+        {
+            ControlMsg::BackupRecoverOk {
+                checkpoint_sequence,
+                ..
+            } => Ok(checkpoint_sequence),
             ControlMsg::Error { message } => Err(CoreError::Connection(message)),
             other => Err(CoreError::Connection(format!("{other:?}"))),
         }

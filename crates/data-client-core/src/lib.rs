@@ -233,6 +233,57 @@ Re-open via Initialize Local Database (or delete the stale connection)."
         g.connections.lock(&self.home, id).await
     }
 
+    pub async fn backup_create(
+        &self,
+        id: &str,
+        backup_id: &str,
+        include_rowstore: bool,
+    ) -> Result<(String, u64)> {
+        self.prepare(id).await?;
+        let mut g = self.inner.lock().await;
+        g.connections
+            .backup_create(&self.home, id, backup_id, include_rowstore)
+            .await
+    }
+
+    pub async fn backup_list(
+        &self,
+        id: &str,
+    ) -> Result<Vec<avrora_proto::BackupListItem>> {
+        self.prepare(id).await?;
+        let mut g = self.inner.lock().await;
+        g.connections.backup_list(&self.home, id).await
+    }
+
+    pub async fn backup_verify(
+        &self,
+        id: &str,
+        backup_id: &str,
+    ) -> Result<(u64, bool, Vec<String>)> {
+        self.prepare(id).await?;
+        let mut g = self.inner.lock().await;
+        g.connections.backup_verify(&self.home, id, backup_id).await
+    }
+
+    pub async fn backup_restore(
+        &self,
+        id: &str,
+        backup_id: &str,
+        target_id: &str,
+    ) -> Result<u64> {
+        self.prepare(id).await?;
+        let mut g = self.inner.lock().await;
+        g.connections
+            .backup_restore(&self.home, id, backup_id, target_id)
+            .await
+    }
+
+    pub async fn backup_recover(&self, id: &str, target_id: &str) -> Result<u64> {
+        self.prepare(id).await?;
+        let mut g = self.inner.lock().await;
+        g.connections.backup_recover(&self.home, id, target_id).await
+    }
+
     pub async fn data(
         &self,
         id: &str,

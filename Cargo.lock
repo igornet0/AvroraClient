@@ -207,6 +207,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "atomic-polyfill"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8cf2bce30dfe09ef0bfaef228b9d414faaf7e563035494d7fe092dba54b300f4"
+dependencies = [
+ "critical-section",
+]
+
+[[package]]
 name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -220,10 +229,12 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "avrora-client"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
+ "aes-gcm",
  "avrora-proto",
  "clap",
+ "dmc-protocol",
  "dmc-vault",
  "ed25519-dalek",
  "hex",
@@ -243,8 +254,9 @@ dependencies = [
 
 [[package]]
 name = "avrora-proto"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
+ "dmc-protocol",
  "serde",
  "serde_json",
  "thiserror 2.0.20",
@@ -716,6 +728,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
+name = "cobs"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fa961b519f0b462e3a3b4a34b64d119eeaca1d59af726fe450bbba07a9fc0a1"
+dependencies = [
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "colorchoice"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -729,6 +750,19 @@ checksum = "ba5a308b75df32fe02788e748662718f03fde005016435c444eea572398219fd"
 dependencies = [
  "bytes",
  "memchr",
+]
+
+[[package]]
+name = "console"
+version = "0.15.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "054ccb5b10f9f2cbf51eb355ca1d05c2d279ce1804688d0db74b4733a5aeafd8"
+dependencies = [
+ "encode_unicode",
+ "libc",
+ "once_cell",
+ "unicode-width",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -834,6 +868,12 @@ checksum = "9481c1c90cbf2ac953f07c8d4a58aa3945c425b7185c9154d67a65e4230da511"
 dependencies = [
  "cfg-if",
 ]
+
+[[package]]
+name = "critical-section"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 
 [[package]]
 name = "crossbeam-channel"
@@ -996,7 +1036,7 @@ dependencies = [
 
 [[package]]
 name = "data-client-core"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "avrora-client",
  "avrora-proto",
@@ -1017,10 +1057,13 @@ dependencies = [
 
 [[package]]
 name = "data-client-tauri"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "avrora-client",
+ "avrora-proto",
  "data-client-core",
+ "dmc-ipc",
+ "dmc-tauri",
  "serde",
  "serde_json",
  "tauri",
@@ -1132,6 +1175,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dialoguer"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "658bce805d770f407bc62102fca7c2c64ceef2fbcb2b8bd19d2765ce093980de"
+dependencies = [
+ "console",
+ "shell-words",
+ "tempfile",
+ "thiserror 1.0.69",
+ "zeroize",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1222,15 +1278,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "dmc-backup"
+version = "0.1.0"
+dependencies = [
+ "dmc-materialized",
+ "dmc-model",
+ "dmc-storage",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "dmc-client"
+version = "0.1.0"
+dependencies = [
+ "dmc-ipc",
+ "dmc-protocol",
+ "dmc-remote",
+ "dmc-server",
+ "thiserror 2.0.20",
+ "zeroize",
+]
+
+[[package]]
 name = "dmc-core"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "avrora-proto",
  "axum",
  "chrono",
  "ciborium",
  "clap",
+ "dialoguer",
  "dmc-journal",
+ "dmc-protocol",
  "dmc-security",
  "dmc-storage",
  "dmc-vault",
@@ -1253,6 +1338,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dmc-ipc"
+version = "0.1.0"
+dependencies = [
+ "dmc-materialized",
+ "dmc-model",
+ "dmc-protocol",
+ "dmc-security",
+ "dmc-server",
+ "dmc-sql-exec",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "dmc-journal"
 version = "0.1.0"
 dependencies = [
@@ -1265,6 +1363,56 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.20",
  "uuid",
+]
+
+[[package]]
+name = "dmc-materialized"
+version = "0.1.0"
+dependencies = [
+ "dmc-model",
+ "dmc-storage",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "dmc-model"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "dmc-observability"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "dmc-protocol"
+version = "0.1.0"
+dependencies = [
+ "postcard",
+ "serde",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "dmc-remote"
+version = "0.1.0"
+dependencies = [
+ "dmc-observability",
+ "dmc-protocol",
+ "dmc-server",
+ "rustls",
+ "rustls-pemfile",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
@@ -1284,12 +1432,97 @@ dependencies = [
 ]
 
 [[package]]
+name = "dmc-server"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "dmc-backup",
+ "dmc-materialized",
+ "dmc-model",
+ "dmc-observability",
+ "dmc-protocol",
+ "dmc-security",
+ "dmc-sql-exec",
+ "dmc-vault",
+ "rand 0.8.7",
+ "thiserror 2.0.20",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
+name = "dmc-sql-bind"
+version = "0.1.0"
+dependencies = [
+ "dmc-model",
+ "dmc-sql-front",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "dmc-sql-exec"
+version = "0.1.0"
+dependencies = [
+ "dmc-materialized",
+ "dmc-model",
+ "dmc-security",
+ "dmc-sql-bind",
+ "dmc-sql-front",
+ "dmc-sql-phys",
+ "dmc-sql-plan",
+ "dmc-storage",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "dmc-sql-front"
+version = "0.1.0"
+dependencies = [
+ "dmc-model",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "dmc-sql-phys"
+version = "0.1.0"
+dependencies = [
+ "dmc-model",
+ "dmc-sql-bind",
+ "dmc-sql-plan",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "dmc-sql-plan"
+version = "0.1.0"
+dependencies = [
+ "dmc-model",
+ "dmc-sql-bind",
+ "dmc-sql-front",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "dmc-storage"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
+ "dmc-model",
  "dmc-vault",
  "hex",
+ "serde",
+ "serde_json",
  "thiserror 2.0.20",
+]
+
+[[package]]
+name = "dmc-tauri"
+version = "0.1.0"
+dependencies = [
+ "dmc-client",
+ "serde",
+ "thiserror 2.0.20",
+ "tokio",
 ]
 
 [[package]]
@@ -1421,6 +1654,24 @@ name = "embed_plist"
 version = "1.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ef6b89e5b37196644d8796de5268852ff179b44e96276cf4290264843743bb7"
+
+[[package]]
+name = "embedded-io"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef1a6892d9eef45c8fa6b9e0086428a2cca8491aca8f787c534a3d6d0bcb3ced"
+
+[[package]]
+name = "embedded-io"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
+
+[[package]]
+name = "encode_unicode"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0"
 
 [[package]]
 name = "equivalent"
@@ -1935,6 +2186,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hash32"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b0c35f58762feb77d74ebe43bdbc3210f09be9fe6742234d573bacc26ed92b67"
+dependencies = [
+ "byteorder",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1945,6 +2205,20 @@ name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
+
+[[package]]
+name = "heapless"
+version = "0.7.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cdc6457c0eb62c71aac4bc17216026d8410337c4126773b9c5daba343f17964f"
+dependencies = [
+ "atomic-polyfill",
+ "hash32",
+ "rustc_version",
+ "serde",
+ "spin",
+ "stable_deref_trait",
+]
 
 [[package]]
 name = "heck"
@@ -3234,6 +3508,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "postcard"
+version = "1.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6764c3b5dd454e283a30e6dfe78e9b31096d9e32036b5d1eaac7a6119ccb9a24"
+dependencies = [
+ "cobs",
+ "embedded-io 0.4.0",
+ "embedded-io 0.6.1",
+ "heapless",
+ "serde",
+]
+
+[[package]]
 name = "potential_utf"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4013,6 +4300,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "shell-words"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc6fe69c597f9c37bfeeeeeb33da3530379845f10be461a66d16d03eca2ded77"
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4117,6 +4410,15 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
+]
+
+[[package]]
+name = "spin"
+version = "0.9.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
+dependencies = [
+ "lock_api",
 ]
 
 [[package]]
@@ -4945,7 +5247,19 @@ checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
 dependencies = [
  "log",
  "pin-project-lite",
+ "tracing-attributes",
  "tracing-core",
+]
+
+[[package]]
+name = "tracing-attributes"
+version = "0.1.31"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7490cfa5ec963746568740651ac6781f701c9c5ea257c58e057f3ba8cf69e8da"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -5055,6 +5369,12 @@ name = "unicode-segmentation"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4ac048d71ede7ee76d585517add45da530660ef4390e49b098733c6e897f254"
 
 [[package]]
 name = "universal-hash"

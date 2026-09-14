@@ -1,7 +1,8 @@
 use avrora_client::default_home;
 use avrora_client::identity::DeviceIdentity;
-use avrora_client::keypass::{unwrap_master, wrap_and_save};
+use avrora_client::keypass::wrap_and_save;
 use avrora_client::transport::{ConnectOpts, ControlClient};
+use avrora_client::vault::vault_unlock_with_status;
 use avrora_proto::{ControlMsg, DeviceAuthenticator, parse_invite};
 use clap::{Parser, Subcommand};
 use dmc_vault::key::KeyMaterial;
@@ -53,6 +54,10 @@ enum Cmd {
         #[arg(long)]
         server: Option<String>,
     },
+    Backup {
+        #[command(subcommand)]
+        cmd: BackupCmd,
+    },
     /// Identity + bootstrap + Access Key / TOTP in one pass
     Setup {
         #[arg(long)]
@@ -96,6 +101,48 @@ enum AuthCmd {
         access_key_env: Option<String>,
         #[arg(long)]
         totp: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum BackupCmd {
+    Create {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        server: Option<String>,
+        #[arg(long, default_value_t = false)]
+        include_rowstore: bool,
+    },
+    Verify {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    List {
+        #[arg(long)]
+        server: Option<String>,
+    },
+    Restore {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        target: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    Recover {
+        #[arg(long)]
+        target: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    Status {
+        #[arg(long)]
+        target: String,
+        #[arg(long)]
+        server: Option<String>,
     },
 }
 
@@ -207,23 +254,19 @@ async fn run() -> Result<(), String> {
             server,
             password_env,
         } => {
-            let session = load_session(&home)?;
-            let password = secret_from_env_or_prompt(password_env.as_deref(), "Master Password")?;
-            let master = unwrap_master(&usb, &password, None)?;
-            let mut hex = master.to_hex();
+            let cred = load_session_cred(&home)?;
+            let mut password = secret_from_env_or_prompt(password_env.as_deref(), "Master Password")?;
             let mut c = mtls_client(&home, server.as_deref())?;
-            let reply = c
-                .roundtrip(ControlMsg::Unlock {
-                    session,
-                    master_key_hex: hex.clone(),
-                })
-                .await
-                .map_err(|e| e.to_string())?;
-            hex.zeroize();
-            match reply {
-                ControlMsg::UnlockOk { status } => println!("{status}"),
-                other => return fail(other),
-            }
+            vault_unlock_with_status(
+                &mut c,
+                &cred.token,
+                &cred.unlock_binding_key_hex,
+                &usb,
+                &password,
+            )
+            .await?;
+            password.zeroize();
+            println!("unlocked");
         }
         Cmd::Lock { server } => {
             let session = load_session(&home)?;
@@ -257,6 +300,71 @@ async fn run() -> Result<(), String> {
                     }
                 }
                 other => return fail(other),
+            }
+        }
+        Cmd::Backup { cmd } => {
+            let cred = load_session_cred(&home)?;
+            match cmd {
+                BackupCmd::Create {
+                    id,
+                    server,
+                    include_rowstore,
+                } => {
+                    let mut c = mtls_client(&home, server.as_deref())?;
+                    let (backup_id, seq) = avrora_client::backup::backup_create(
+                        &mut c,
+                        &cred.token,
+                        &id,
+                        include_rowstore,
+                    )
+                    .await?;
+                    println!("backup_id={backup_id} checkpoint_sequence={seq}");
+                }
+                BackupCmd::Verify { id, server } => {
+                    let mut c = mtls_client(&home, server.as_deref())?;
+                    let (seq, valid, errors) =
+                        avrora_client::backup::backup_verify(&mut c, &cred.token, &id).await?;
+                    println!("checkpoint_sequence={seq} valid={valid}");
+                    for e in errors {
+                        println!("error: {e}");
+                    }
+                }
+                BackupCmd::List { server } => {
+                    let mut c = mtls_client(&home, server.as_deref())?;
+                    let items = avrora_client::backup::backup_list(&mut c, &cred.token).await?;
+                    for i in items {
+                        println!(
+                            "{} seq={} valid={} state={} created={}",
+                            i.backup_id, i.checkpoint_sequence, i.valid, i.state, i.created_at
+                        );
+                    }
+                }
+                BackupCmd::Restore {
+                    id,
+                    target,
+                    server,
+                } => {
+                    let mut c = mtls_client(&home, server.as_deref())?;
+                    let seq = avrora_client::backup::backup_restore(
+                        &mut c, &cred.token, &id, &target,
+                    )
+                    .await?;
+                    println!("restored backup={id} target={target} checkpoint_sequence={seq}");
+                }
+                BackupCmd::Recover { target, server } => {
+                    let mut c = mtls_client(&home, server.as_deref())?;
+                    let seq =
+                        avrora_client::backup::backup_recover(&mut c, &cred.token, &target).await?;
+                    println!(
+                        "recovered target={target} checkpoint_sequence={seq}; re-auth and unlock required"
+                    );
+                }
+                BackupCmd::Status { target, server } => {
+                    let mut c = mtls_client(&home, server.as_deref())?;
+                    let (state, seq) =
+                        avrora_client::backup::backup_status(&mut c, &cred.token, &target).await?;
+                    println!("target={target} state={state} checkpoint_sequence={seq}");
+                }
             }
         }
         Cmd::Setup {
@@ -315,6 +423,7 @@ fn store_session(home: &PathBuf, msg: &ControlMsg) -> Result<(), String> {
             token,
             expires_secs,
             device_id,
+            unlock_binding_key_hex,
         } => {
             std::fs::write(
                 home.join("session.json"),
@@ -322,6 +431,7 @@ fn store_session(home: &PathBuf, msg: &ControlMsg) -> Result<(), String> {
                     "token": token,
                     "expires_secs": expires_secs,
                     "device_id": device_id,
+                    "unlock_binding_key_hex": unlock_binding_key_hex,
                 })
                 .to_string(),
             )
@@ -333,15 +443,37 @@ fn store_session(home: &PathBuf, msg: &ControlMsg) -> Result<(), String> {
     }
 }
 
-fn load_session(home: &PathBuf) -> Result<String, String> {
+#[derive(serde::Deserialize)]
+struct StoredSession {
+    token: String,
+    unlock_binding_key_hex: String,
+}
+
+fn load_session_cred(home: &PathBuf) -> Result<StoredSession, String> {
     let v: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(home.join("session.json")).map_err(|_| "login first")?,
     )
     .map_err(|e| e.to_string())?;
-    v.get("token")
+    let token = v
+        .get("token")
         .and_then(|t| t.as_str())
         .map(str::to_string)
-        .ok_or_else(|| "corrupt session.json".into())
+        .ok_or_else(|| "corrupt session.json".to_string())?;
+    let unlock_binding_key_hex = v
+        .get("unlock_binding_key_hex")
+        .and_then(|t| t.as_str())
+        .map(str::to_string)
+        .ok_or_else(|| {
+            "session missing unlock_binding_key_hex; run `avrora-client auth login` again".to_string()
+        })?;
+    Ok(StoredSession {
+        token,
+        unlock_binding_key_hex,
+    })
+}
+
+fn load_session(home: &PathBuf) -> Result<String, String> {
+    Ok(load_session_cred(home)?.token)
 }
 
 fn secret_from_env_or_prompt(env_name: Option<&str>, label: &str) -> Result<String, String> {

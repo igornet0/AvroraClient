@@ -18,6 +18,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 data-client-core = { path = "../data-client-core" }
 avrora-client = { path = "../avrora-client" }
+avrora-proto = { path = "../avrora-proto" }
+dmc-tauri = { path = "../../../DataModelCore/crates/dmc-tauri" }
+dmc-ipc = { path = "../../../DataModelCore/crates/dmc-ipc" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }

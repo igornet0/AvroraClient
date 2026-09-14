@@ -8,6 +8,7 @@ use avrora_client::transport::{ConnectOpts, ControlClient};
 use avrora_proto::{ControlMsg, DataResponse, DeviceAuthenticator};
 use dmc_core::channel::ChannelSpec;
 use dmc_core::control;
+use dmc_core::control::sessions::ControlSessions;
 use dmc_core::runtime::{DbStatus, Runtime};
 use dmc_core::stream::{StreamDirection, StreamSpec};
 use dmc_core::StreamId;
@@ -32,6 +33,7 @@ async fn remote_put_consume_ack_and_reconnect_redelivers() {
         control_dir.clone(),
         rt.clone(),
         auth,
+        ControlSessions::new(),
     )
     .await
     .unwrap();
@@ -284,6 +286,7 @@ async fn remote_replay_history_unavailable() {
         control_dir.clone(),
         rt.clone(),
         auth,
+        ControlSessions::new(),
     )
     .await
     .unwrap();

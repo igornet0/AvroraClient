@@ -1,7 +1,17 @@
+mod dmc_commands;
+
 use data_client_core::{
     AuthSetupInfo, ClientCore, ConnectionSummary, DbLifecycle, InviteV1, LocalServerStatus,
     SecurityStatus,
 };
+use dmc_commands::{
+    dmc_authenticate, dmc_backup_create, dmc_backup_list, dmc_backup_recover, dmc_backup_restore,
+    dmc_backup_status, dmc_backup_verify, dmc_client_state, dmc_connect, dmc_default_socket,
+    dmc_diagnostics,
+    dmc_disconnect, dmc_install_keypass, dmc_logout, dmc_reconcile, dmc_reconnect, dmc_sql_execute,
+    dmc_sql_query, dmc_vault_lock, dmc_vault_status, dmc_vault_unlock,
+};
+use dmc_tauri::DmcBridge;
 use tauri::State;
 
 fn err(e: impl ToString) -> String {
@@ -132,6 +142,56 @@ async fn lock(core: State<'_, ClientCore>, id: String) -> Result<ConnectionSumma
 }
 
 #[tauri::command]
+async fn avrora_backup_create(
+    core: State<'_, ClientCore>,
+    id: String,
+    backup_id: String,
+    include_rowstore: Option<bool>,
+) -> Result<(String, u64), String> {
+    core.backup_create(&id, &backup_id, include_rowstore.unwrap_or(false))
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn avrora_backup_list(
+    core: State<'_, ClientCore>,
+    id: String,
+) -> Result<Vec<avrora_proto::BackupListItem>, String> {
+    core.backup_list(&id).await.map_err(err)
+}
+
+#[tauri::command]
+async fn avrora_backup_verify(
+    core: State<'_, ClientCore>,
+    id: String,
+    backup_id: String,
+) -> Result<(u64, bool, Vec<String>), String> {
+    core.backup_verify(&id, &backup_id).await.map_err(err)
+}
+
+#[tauri::command]
+async fn avrora_backup_restore(
+    core: State<'_, ClientCore>,
+    id: String,
+    backup_id: String,
+    target_id: String,
+) -> Result<u64, String> {
+    core.backup_restore(&id, &backup_id, &target_id)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn avrora_backup_recover(
+    core: State<'_, ClientCore>,
+    id: String,
+    target_id: String,
+) -> Result<u64, String> {
+    core.backup_recover(&id, &target_id).await.map_err(err)
+}
+
+#[tauri::command]
 async fn security_status(
     core: State<'_, ClientCore>,
     id: String,
@@ -153,9 +213,11 @@ fn read_text_file(path: String) -> Result<String, String> {
 pub fn run() {
     let home = avrora_client::default_home();
     let core = ClientCore::open(home).expect("open Avrora client home");
+    let dmc = DmcBridge::new();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(core)
+        .manage(dmc)
         .invoke_handler(tauri::generate_handler![
             list_connections,
             local_status,
@@ -174,9 +236,37 @@ pub fn run() {
             db_create,
             unlock,
             lock,
+            avrora_backup_create,
+            avrora_backup_list,
+            avrora_backup_verify,
+            avrora_backup_restore,
+            avrora_backup_recover,
             security_status,
             list_usb_mounts,
             read_text_file,
+            // Phase 7.7.7 — thin dmc-client adapter (UI → SDK only)
+            dmc_connect,
+            dmc_disconnect,
+            dmc_reconnect,
+            dmc_reconcile,
+            dmc_install_keypass,
+            dmc_authenticate,
+            dmc_logout,
+            dmc_vault_status,
+            dmc_vault_unlock,
+            dmc_vault_lock,
+            dmc_diagnostics,
+            dmc_sql_execute,
+            dmc_sql_query,
+            dmc_client_state,
+            dmc_default_socket,
+            // Phase 7.8.7 — thin backup/recovery adapter (Core owns semantics)
+            dmc_backup_create,
+            dmc_backup_verify,
+            dmc_backup_list,
+            dmc_backup_restore,
+            dmc_backup_recover,
+            dmc_backup_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Avrora client");

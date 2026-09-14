@@ -10,7 +10,9 @@ path = "src/main.rs"
 [dependencies]
 avrora-proto = { path = "../avrora-proto" }
 clap = { version = "4", features = ["derive"] }
+dmc-protocol = { path = "../../../DataModelCore/crates/dmc-protocol" }
 dmc-vault = { path = "../../../DataModelCore/crates/dmc-vault" }
+aes-gcm = "0.10"
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 hex = "0.4"
 rand = "0.8"

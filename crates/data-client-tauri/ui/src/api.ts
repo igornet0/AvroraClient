@@ -132,6 +132,38 @@ export function lock(id: string) {
   return invoke<ConnectionSummary>('lock', { id })
 }
 
+export interface AvroraBackupItem {
+  backup_id: string
+  checkpoint_sequence: number
+  created_at: string
+  valid: boolean
+  state: string
+}
+
+export function avroraBackupCreate(id: string, backupId: string, includeRowstore = false) {
+  return invoke<[string, number]>('avrora_backup_create', {
+    id,
+    backupId,
+    includeRowstore,
+  })
+}
+
+export function avroraBackupList(id: string) {
+  return invoke<AvroraBackupItem[]>('avrora_backup_list', { id })
+}
+
+export function avroraBackupVerify(id: string, backupId: string) {
+  return invoke<[number, boolean, string[]]>('avrora_backup_verify', { id, backupId })
+}
+
+export function avroraBackupRestore(id: string, backupId: string, targetId: string) {
+  return invoke<number>('avrora_backup_restore', { id, backupId, targetId })
+}
+
+export function avroraBackupRecover(id: string, targetId: string) {
+  return invoke<number>('avrora_backup_recover', { id, targetId })
+}
+
 export function securityStatus(id: string) {
   return invoke<SecurityStatus>('security_status', { id })
 }
@@ -158,4 +190,185 @@ export function formatFingerprint(hex: string) {
   const pairs = clean.match(/.{1,2}/g) ?? []
   if (pairs.length <= 8) return pairs.join(':')
   return `${pairs.slice(0, 8).join(':')}…`
+}
+
+// ─── Phase 7.7.7 — dmc-client thin adapter (no Master Key / DEK in TS) ───
+
+export type DmcConnectionUi = 'disconnected' | 'connected'
+export type DmcVaultStatusUi = 'locked' | 'unlocked'
+
+export interface DmcClientUiState {
+  connection: DmcConnectionUi
+  authenticated: boolean
+  vault: DmcVaultStatusUi | null
+}
+
+export interface DmcSessionInfo {
+  session_id: string
+  identity_id: string
+}
+
+export interface DmcQueryResult {
+  columns: string[]
+  rows: { cells: { value: string; is_null: boolean }[] }[]
+}
+
+export type DmcConnectRequest =
+  | { mode: 'local'; socket: string }
+  | {
+      mode: 'remote'
+      host: string
+      port: number
+      ca_pem: string
+      server_name?: string
+      development?: boolean
+    }
+
+export interface DmcFrontendError {
+  code:
+    | 'NotConnected'
+    | 'AuthenticationFailed'
+    | 'SessionInvalid'
+    | 'VaultLocked'
+    | 'UnlockFailed'
+    | 'AuthorizationDenied'
+    | 'InvalidSql'
+    | 'TransactionConflict'
+    | 'TransportError'
+    | 'BackupInvalid'
+    | 'BackupTargetNotEmpty'
+    | 'RecoveryNotReady'
+    | 'BackupNotFound'
+    | 'InternalError'
+  message: string
+}
+
+export interface DmcBackupInfo {
+  backup_id: string
+  checkpoint_sequence: number
+  created_at: string
+  valid: boolean
+  state: string
+}
+
+export interface DmcBackupCreateResult {
+  backup_id: string
+  checkpoint_sequence: number
+}
+
+export interface DmcBackupVerifyResult {
+  backup_id: string
+  checkpoint_sequence: number
+  valid: boolean
+  errors: string[]
+}
+
+export interface DmcBackupRestoreResult {
+  backup_id: string
+  target_id: string
+  checkpoint_sequence: number
+  vault_locked: boolean
+  sessions_invalid: boolean
+}
+
+export interface DmcBackupRecoverResult {
+  target_id: string
+  checkpoint_sequence: number
+  state: string
+  vault_locked: boolean
+  sessions_invalid: boolean
+}
+
+export interface DmcBackupStatusResult {
+  target_id: string
+  state: string
+  checkpoint_sequence: number
+  vault_locked: boolean
+  sessions_invalid: boolean
+}
+
+export function dmcConnect(request: DmcConnectRequest) {
+  return invoke<DmcClientUiState>('dmc_connect', { request })
+}
+
+export function dmcDisconnect() {
+  return invoke<DmcClientUiState>('dmc_disconnect')
+}
+
+export function dmcReconnect() {
+  return invoke<DmcClientUiState>('dmc_reconnect')
+}
+
+export function dmcReconcile() {
+  return invoke<DmcClientUiState>('dmc_reconcile')
+}
+
+/** Install sealed KeyPass directory — never Master Key. */
+export function dmcInstallKeypass(dir: string) {
+  return invoke<void>('dmc_install_keypass', { dir })
+}
+
+export function dmcAuthenticate(identityName: string, password: string) {
+  return invoke<DmcSessionInfo>('dmc_authenticate', { identityName, password })
+}
+
+export function dmcLogout() {
+  return invoke<DmcClientUiState>('dmc_logout')
+}
+
+export function dmcVaultStatus() {
+  return invoke<DmcVaultStatusUi>('dmc_vault_status')
+}
+
+/** Password only — Master Key never crosses the TS boundary. */
+export function dmcVaultUnlock(password: string) {
+  return invoke<DmcVaultStatusUi>('dmc_vault_unlock', { password })
+}
+
+export function dmcVaultLock() {
+  return invoke<DmcVaultStatusUi>('dmc_vault_lock')
+}
+
+export function dmcSqlExecute(sql: string) {
+  return invoke<void>('dmc_sql_execute', { sql })
+}
+
+export function dmcSqlQuery(sql: string) {
+  return invoke<DmcQueryResult>('dmc_sql_query', { sql })
+}
+
+export function dmcClientState() {
+  return invoke<DmcClientUiState>('dmc_client_state')
+}
+
+export function dmcDefaultSocket() {
+  return invoke<string>('dmc_default_socket')
+}
+
+/** Thin backup adapters — Core/SDK owns verify/restore/recover semantics. */
+export function dmcBackupCreate(backupId: string, includeRowstore = false) {
+  return invoke<DmcBackupCreateResult>('dmc_backup_create', {
+    backupId,
+    includeRowstore,
+  })
+}
+
+export function dmcBackupVerify(backupId: string) {
+  return invoke<DmcBackupVerifyResult>('dmc_backup_verify', { backupId })
+}
+
+export function dmcBackupList() {
+  return invoke<DmcBackupInfo[]>('dmc_backup_list')
+}
+
+export function dmcBackupRestore(backupId: string, targetId: string) {
+  return invoke<DmcBackupRestoreResult>('dmc_backup_restore', { backupId, targetId })
+}
+
+export function dmcBackupRecover(targetId: string) {
+  return invoke<DmcBackupRecoverResult>('dmc_backup_recover', { targetId })
+}
+
+export function dmcBackupStatus(targetId: string) {
+  return invoke<DmcBackupStatusResult>('dmc_backup_status', { targetId })
 }

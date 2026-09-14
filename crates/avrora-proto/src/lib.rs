@@ -9,6 +9,13 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub const MAX_FRAME: u32 = 1_048_576;
 pub const SESSION_TTL_SECS: u64 = 15 * 60;
 
+/// Deterministic error when plaintext `Unlock.master_key_hex` is rejected (ADR-022 / 7.6.4).
+/// Production unlock is Phase 7 `ControlRequest::VaultUnlock` + session-bound `UnlockBlob`.
+pub const LEGACY_UNLOCK_DISABLED: &str = "LegacyUnlockDisabled";
+
+pub use dmc_protocol::UnlockBlob;
+pub use dmc_protocol::BackupListItem;
+
 #[derive(Debug, Error)]
 pub enum ProtoError {
     #[error("io: {0}")]
@@ -38,6 +45,8 @@ pub struct SessionCred {
     pub token: String,
     pub expires_unix: u64,
     pub device_id: String,
+    /// Per-session AEAD key for UnlockBlob (hex). Client-only; never send to browser UI.
+    pub unlock_binding_key_hex: String,
 }
 
 /// One-shot invite for first trusted connection. Never includes server private keys.
@@ -141,6 +150,7 @@ pub enum ControlMsg {
         token: String,
         expires_secs: u64,
         device_id: String,
+        unlock_binding_key_hex: String,
     },
 
     DbStatus {
@@ -156,14 +166,35 @@ pub enum ControlMsg {
         with_demo: bool,
     },
     DbCreateOk {
+        /// One-time master returned at DB create for client KeyPass wrap — not an unlock transport.
         master_key_hex: String,
         db_id: String,
     },
+    /// Deprecated plaintext unlock (ADR-022 / Phase 7.6.4).
+    ///
+    /// **Do not use** in production. Core rejects this with [`LEGACY_UNLOCK_DISABLED`].
+    /// Production path: client `KeyPassProvider` → `UnlockMaterial` → `UnlockBlob` →
+    /// `dmc_protocol::ControlRequest::VaultUnlock`.
+    ///
+    /// Never convert `master_key_hex` → UnlockBlob on the server — that preserves the old boundary.
+    #[deprecated(
+        note = "plaintext master_key_hex unlock is disabled; use Phase 7 VaultUnlock / UnlockBlob"
+    )]
     Unlock {
         session: String,
         master_key_hex: String,
     },
+    /// Legacy response — unused once Unlock is disabled.
+    #[deprecated(note = "legacy Unlock path disabled; see VaultUnlock")]
     UnlockOk {
+        status: String,
+    },
+    /// Phase 7 vault unlock: session-bound UnlockBlob (ADR-022).
+    VaultUnlock {
+        session: String,
+        blob: UnlockBlob,
+    },
+    VaultUnlockOk {
         status: String,
     },
     Lock {
@@ -171,6 +202,68 @@ pub enum ControlMsg {
     },
     LockOk {
         status: String,
+    },
+
+    /// Avrora vault backup (ADR-024-style ops; avrora-vault artifact format).
+    BackupCreate {
+        session: String,
+        backup_id: String,
+        #[serde(default)]
+        include_rowstore: bool,
+    },
+    BackupCreateOk {
+        backup_id: String,
+        checkpoint_sequence: u64,
+    },
+    BackupVerify {
+        session: String,
+        backup_id: String,
+    },
+    BackupVerifyOk {
+        backup_id: String,
+        checkpoint_sequence: u64,
+        valid: bool,
+        errors: Vec<String>,
+    },
+    BackupList {
+        session: String,
+    },
+    BackupListOk {
+        items: Vec<BackupListItem>,
+    },
+    BackupRestore {
+        session: String,
+        backup_id: String,
+        target_id: String,
+    },
+    BackupRestoreOk {
+        backup_id: String,
+        target_id: String,
+        checkpoint_sequence: u64,
+        vault_locked: bool,
+        sessions_invalid: bool,
+    },
+    BackupRecover {
+        session: String,
+        target_id: String,
+    },
+    BackupRecoverOk {
+        target_id: String,
+        checkpoint_sequence: u64,
+        state: String,
+        vault_locked: bool,
+        sessions_invalid: bool,
+    },
+    BackupStatus {
+        session: String,
+        target_id: String,
+    },
+    BackupStatusOk {
+        target_id: String,
+        state: String,
+        checkpoint_sequence: u64,
+        vault_locked: bool,
+        sessions_invalid: bool,
     },
 
     Data {
@@ -469,6 +562,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(deprecated)]
     async fn async_write_read_roundtrip() {
         let (mut client, mut server) = tokio::io::duplex(4096);
         let msg = ControlMsg::UnlockOk {

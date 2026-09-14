@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 
 use data_client_core::{ClientCore, ConnectionKind, DbLifecycle};
 use dmc_core::control;
+use dmc_core::control::sessions::ControlSessions;
 use dmc_core::runtime::{DbStatus, Runtime};
 use dmc_security::{AuthManager, ISSUER, UI_OPERATOR, ui_auth_path};
 use totp_rs::{Builder, Secret};
@@ -31,6 +32,7 @@ async fn init_setup_db_and_client_connect() {
         control_dir.clone(),
         rt.clone(),
         auth,
+        ControlSessions::new(),
     )
     .await
     .unwrap();
